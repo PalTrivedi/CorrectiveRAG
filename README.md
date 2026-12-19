@@ -10,7 +10,7 @@ Most RAG systems retrieve a few chunks, stuff them into a prompt, and hope for t
 ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-Frontend-FF4B4B?logo=streamlit&logoColor=white)
 ![Pinecone](https://img.shields.io/badge/Pinecone-Vector%20DB-000000)
-![NVIDIA](https://img.shields.io/badge/NVIDIA-gpt--oss--120b-76B900?logo=nvidia&logoColor=white)
+![GROQ](https://img.shields.io/badge/GROQ-gpt--oss--20b-76B900?logo=groq&logoColor=white)
 
 ---
 
@@ -47,14 +47,14 @@ LLM Self-Evaluation: "Is this answer sufficient?"
 - **Corrective feedback loop** — the LLM acts as its own judge, deciding whether retrieved context is sufficient before answering
 - **Agentic query planning** — decomposes and structures user queries before retrieval (optional, toggleable via `SKIP_QUERY_PLAN`)
 - **Hybrid retrieval** — falls back to realtime web search only when local vector search is insufficient, controlled by tunable thresholds (`WEB_SCORE_THRESHOLD`, `WEB_MIN_CHUNKS`, `WEB_MIN_TERM_MATCH`)
-- **Configurable & production-minded** — rate limiting, retry logic, and request delays for the NVIDIA API; batch upsert and checkpointing for embedding large books
+- **Configurable & production-minded** — rate limiting, retry logic, and request delays for the GROQ API; batch upsert and checkpointing for embedding large books
 - **Decoupled architecture** — FastAPI backend + Streamlit frontend, communicating over a configurable API URL, so either can be swapped or deployed independently
 
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| LLM (planning + answering) | NVIDIA `gpt-oss-120b` |
+| LLM (planning + answering) | GROQ `gpt-oss-20b` |
 | Embeddings | Hugging Face Inference API |
 | Vector Store | Pinecone |
 | Backend | FastAPI |
@@ -89,7 +89,7 @@ requirements.txt
 ## Environment Variables
 
 **Required for core functionality:**
-- `NVIDIA_API_KEY`
+- `GROQ_API_KEY`
 - `PINECONE_API_KEY`
 - `HF_TOKEN` **or** `HUGGINGFACE_API_KEY`
 
@@ -107,12 +107,12 @@ requirements.txt
 - `LOG_LEVEL`, `CRAG_LOG_LEVEL`
 - `CRAG_TIMEOUT_SECONDS`
 - `HUGGINGFACE_EMBED_MODEL`
-- `NVIDIA_JSON_MODEL`
-- `NVIDIA_API_URL`
-- `NVIDIA_TIMEOUT_SECONDS`
-- `NVIDIA_REQUEST_DELAY_SECONDS`
-- `NVIDIA_MAX_RETRIES`
-- `NVIDIA_RPM_LIMIT`
+- `GROQ_MODEL`
+- `GROQ_API_URL`
+- `GROQ_TIMEOUT_SECONDS`
+- `GROQ_REQUEST_DELAY_SECONDS`
+- `GROQ_MAX_RETRIES`
+- `GROQ_RPM_LIMIT`
 - `HF_TIMEOUT_SECONDS`
 - `EMBED_DELAY_SECONDS`
 - `UPSERT_BATCH_SIZE`

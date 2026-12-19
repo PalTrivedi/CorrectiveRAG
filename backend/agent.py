@@ -1,4 +1,4 @@
-﻿import json
+import json
 import logging
 import os
 import re
@@ -21,16 +21,16 @@ logging.basicConfig(
 logger = logging.getLogger("crag.agent")
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 # DEFAULTS
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 DEFAULT_INDEX_NAME = "crag"
 DEFAULT_EMBED_MODEL = "mixedbread-ai/mxbai-embed-large-v1"
-DEFAULT_NVIDIA_MODEL = "openai/gpt-oss-120b"
-DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-DEFAULT_NVIDIA_MAX_RETRIES = 1
-DEFAULT_NVIDIA_RPM_LIMIT = 40
-DEFAULT_NVIDIA_TIMEOUT_SECONDS = 30
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
+DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_GROQ_MAX_RETRIES = 1
+DEFAULT_GROQ_RPM_LIMIT = 40
+DEFAULT_GROQ_TIMEOUT_SECONDS = 30
 DEFAULT_HF_TIMEOUT_SECONDS = 30
 DEFAULT_TOP_K = 5
 DEFAULT_WEB_SCORE_THRESHOLD = 0.35
@@ -38,9 +38,9 @@ DEFAULT_WEB_MIN_CHUNKS = 1
 DEFAULT_WEB_MIN_TERM_MATCH = 0.2
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 # DATA CLASSES
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 @dataclass
 class RetrievedChunk:
     content: str
@@ -72,9 +72,9 @@ class QueryPlan:
     filters: dict[str, Any]
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 # HELPERS
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 def _require_env(name: str, default: str | None = None) -> str:
     value = os.getenv(name, default)
     if not value:
@@ -117,7 +117,7 @@ Sources:
 """
 
     try:
-        raw = _invoke_nvidia_json(prompt)
+        raw = _invoke_groq_json(prompt)
         parsed = _safe_json_loads(raw)
         return not bool(parsed.get("sufficient", False))
     except Exception as exc:
@@ -156,66 +156,66 @@ def _truncate_text(value: str, limit: int = 1400) -> str:
     return " ".join(value.split())[:limit]
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# NVIDIA API  (used for BOTH planning AND answering)
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-_nvidia_request_times: list[float] = []
+# ──────────────────────────────────────────────
+# GROQ API  (used for BOTH planning AND answering)
+# ──────────────────────────────────────────────
+_groq_request_times: list[float] = []
 
 
-def _throttle_nvidia() -> None:
+def _throttle_groq() -> None:
     """
     Enforces the 40 RPM limit.
-    Each query uses 1-2 NVIDIA calls:
+    Each query uses 1-2 GROQ calls:
       - Query plan: 1 call (skippable)
       - Answer generation: 1 call
     So max ~20-40 user queries per minute.
     """
-    rpm_limit = int(os.getenv("NVIDIA_RPM_LIMIT", str(DEFAULT_NVIDIA_RPM_LIMIT)))
+    rpm_limit = int(os.getenv("GROQ_RPM_LIMIT", str(DEFAULT_GROQ_RPM_LIMIT)))
     if rpm_limit <= 0:
         return
 
     now = time.monotonic()
     # Clean old timestamps outside the 60s window
-    _nvidia_request_times[:] = [t for t in _nvidia_request_times if t > now - 60.0]
+    _groq_request_times[:] = [t for t in _groq_request_times if t > now - 60.0]
 
-    if len(_nvidia_request_times) >= rpm_limit:
-        oldest = _nvidia_request_times[0]
+    if len(_groq_request_times) >= rpm_limit:
+        oldest = _groq_request_times[0]
         sleep_for = 60.0 - (now - oldest) + 0.1  # +0.1s safety buffer
         if sleep_for > 0:
             logger.warning(
-                "NVIDIA RPM limit reached (%d/%d). Sleeping %.1fs.",
-                len(_nvidia_request_times),
+                "GROQ RPM limit reached (%d/%d). Sleeping %.1fs.",
+                len(_groq_request_times),
                 rpm_limit,
                 sleep_for,
             )
             time.sleep(sleep_for)
 
-    _nvidia_request_times.append(time.monotonic())
+    _groq_request_times.append(time.monotonic())
 
 
-def _remaining_nvidia_calls() -> int:
-    """How many NVIDIA calls are left in the current 60s window."""
-    rpm_limit = int(os.getenv("NVIDIA_RPM_LIMIT", str(DEFAULT_NVIDIA_RPM_LIMIT)))
+def _remaining_groq_calls() -> int:
+    """How many GROQ calls are left in the current 60s window."""
+    rpm_limit = int(os.getenv("GROQ_RPM_LIMIT", str(DEFAULT_GROQ_RPM_LIMIT)))
     now = time.monotonic()
-    recent = sum(1 for t in _nvidia_request_times if t > now - 60.0)
+    recent = sum(1 for t in _groq_request_times if t > now - 60.0)
     return max(0, rpm_limit - recent)
 
 
-def _invoke_nvidia(
+def _invoke_groq(
     prompt: str,
     temperature: float = 0.0,
     max_tokens: int | None = None,
     system_prompt: str | None = None,
 ) -> str:
     """
-    Single NVIDIA API call with throttling and retries.
+    Single GROQ API call with throttling and retries.
     Used for both JSON planning and free-text answer generation.
     """
-    api_key = _require_env("NVIDIA_API_KEY")
-    base_url = os.getenv("NVIDIA_API_URL", DEFAULT_NVIDIA_BASE_URL).rstrip("/")
-    model = os.getenv("NVIDIA_JSON_MODEL", DEFAULT_NVIDIA_MODEL)
-    max_retries = int(os.getenv("NVIDIA_MAX_RETRIES", str(DEFAULT_NVIDIA_MAX_RETRIES)))
-    timeout_seconds = int(os.getenv("NVIDIA_TIMEOUT_SECONDS", str(DEFAULT_NVIDIA_TIMEOUT_SECONDS)))
+    api_key = _require_env("GROQ_API_KEY")
+    base_url = os.getenv("GROQ_API_URL", DEFAULT_GROQ_BASE_URL).rstrip("/")
+    model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+    max_retries = int(os.getenv("GROQ_MAX_RETRIES", str(DEFAULT_GROQ_MAX_RETRIES)))
+    timeout_seconds = int(os.getenv("GROQ_TIMEOUT_SECONDS", str(DEFAULT_GROQ_TIMEOUT_SECONDS)))
 
     endpoint = (
         base_url
@@ -239,12 +239,12 @@ def _invoke_nvidia(
     last_error: Exception | None = None
 
     for attempt in range(max_retries):
-        _throttle_nvidia()
+        _throttle_groq()
 
         if attempt > 0:
             backoff = 1.0 * (attempt + 1)
             logger.warning(
-                "NVIDIA retry %d/%d after %.1fs backoff.",
+                "GROQ retry %d/%d after %.1fs backoff.",
                 attempt + 1,
                 max_retries,
                 backoff,
@@ -264,7 +264,7 @@ def _invoke_nvidia(
             resp.raise_for_status()
             content = resp.json()["choices"][0]["message"]["content"]
             logger.debug(
-                "NVIDIA call OK. Remaining RPM: %d", _remaining_nvidia_calls()
+                "GROQ call OK. Remaining RPM: %d", _remaining_groq_calls()
             )
             return content
 
@@ -272,40 +272,40 @@ def _invoke_nvidia(
             last_error = exc
             status = getattr(exc.response, "status_code", None)
 
-            # Rate limited â€” wait and retry
+            # Rate limited — wait and retry
             if status == 429:
                 retry_after = float(
                     exc.response.headers.get("Retry-After", 5)
                 )
                 logger.warning(
-                    "NVIDIA 429 rate limited. Waiting %.1fs.", retry_after
+                    "GROQ 429 rate limited. Waiting %.1fs.", retry_after
                 )
                 time.sleep(retry_after)
                 continue
 
-            logger.warning("NVIDIA HTTP %s: %s", status, exc)
+            logger.warning("GROQ HTTP %s: %s", status, exc)
             if attempt == max_retries - 1:
                 raise
 
         except Exception as exc:
             last_error = exc
-            logger.warning("NVIDIA attempt %d failed: %s", attempt + 1, exc)
+            logger.warning("GROQ attempt %d failed: %s", attempt + 1, exc)
             if attempt == max_retries - 1:
                 raise
 
     if last_error is not None:
         raise last_error
-    raise RuntimeError("NVIDIA invocation failed.")
+    raise RuntimeError("GROQ invocation failed.")
 
 
-def _invoke_nvidia_json(prompt: str) -> str:
+def _invoke_groq_json(prompt: str) -> str:
     """Convenience wrapper for calls that expect JSON output."""
-    return _invoke_nvidia(prompt, temperature=0.0)
+    return _invoke_groq(prompt, temperature=0.0)
 
 
-def _invoke_nvidia_answer(prompt: str, system_prompt: str | None = None) -> str:
+def _invoke_groq_answer(prompt: str, system_prompt: str | None = None) -> str:
     """Convenience wrapper for answer generation."""
-    return _invoke_nvidia(
+    return _invoke_groq(
         prompt,
         temperature=0.15,
         max_tokens=2048,
@@ -332,9 +332,9 @@ def _hf_embed(texts: list[str]) -> list[list[float]]:
     return vectors
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 # PINECONE FILTER BUILDER
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 def _build_pinecone_filter(plan: dict[str, Any]) -> dict[str, Any]:
     parts: list[dict[str, Any]] = []
 
@@ -358,9 +358,9 @@ def _build_pinecone_filter(plan: dict[str, Any]) -> dict[str, Any]:
     return parts[0] if len(parts) == 1 else {"$and": parts}
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 # WEB SEARCH
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 def _search_web(query: str, num_results: int = 5) -> list[RetrievedSource]:
     try:
         api_key = os.getenv("OLLAMA_API_KEY")
@@ -399,9 +399,9 @@ def _search_web(query: str, num_results: int = 5) -> list[RetrievedSource]:
     ]
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 # PINECONE CLIENT  (Hugging Face Inference API embeddings)
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 class PineconeClient:
     def __init__(self, index_name: str = DEFAULT_INDEX_NAME) -> None:
 
@@ -442,9 +442,9 @@ class PineconeClient:
         return chunks
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 # RETRIEVAL AGENT
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 class RetrievalAgent:
     def __init__(self) -> None:
         self.top_k = int(os.getenv("RETRIEVAL_TOP_K", str(DEFAULT_TOP_K)))
@@ -524,19 +524,19 @@ class RetrievalAgent:
 
     def _build_query_plan(self, query: str) -> QueryPlan:
         """
-        Uses 1 NVIDIA API call to rewrite query and extract filters.
+        Uses 1 GROQ API call to rewrite query and extract filters.
         Set SKIP_QUERY_PLAN=true to skip this (saves 1 API call per query).
         """
         if self.skip_plan:
             logger.info(
                 "Query planning skipped (SKIP_QUERY_PLAN=true). RPM remaining: %d",
-                _remaining_nvidia_calls(),
+                _remaining_groq_calls(),
             )
             return QueryPlan(rewritten_query=query, filters={})
 
         logger.info(
-            "Building query plan via NVIDIA. RPM remaining: %d",
-            _remaining_nvidia_calls(),
+            "Building query plan via GROQ. RPM remaining: %d",
+            _remaining_groq_calls(),
         )
 
         prompt = f"""You are planning retrieval for a RAG system over Game of Thrones book chunks.
@@ -562,7 +562,7 @@ missed results. When in doubt, leave as null/[].
 User query: {query}"""
 
         try:
-            raw = _invoke_nvidia_json(prompt)
+            raw = _invoke_groq_json(prompt)
             parsed = _safe_json_loads(raw)
             return QueryPlan(
                 rewritten_query=parsed.get("rewritten_query") or query,
@@ -629,7 +629,7 @@ User query: {query}"""
         start = time.perf_counter()
         logger.info("Retrieval start: %s", query[:80])
 
-        # Step 1: Query plan (0 or 1 NVIDIA call)
+        # Step 1: Query plan (0 or 1 GROQ call)
         plan = self._build_query_plan(query)
         search_query = plan.rewritten_query
         self.last_query = search_query
@@ -688,13 +688,13 @@ User query: {query}"""
         )
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# CORRECTION AGENT  (uses NVIDIA for answering)
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
+# CORRECTION AGENT  (uses GROQ for answering)
+# ──────────────────────────────────────────────
 class CorrectionAgent:
     """
-    Uses NVIDIA gpt-oss-120b for answer generation.
-    This is the second (and final) NVIDIA call per query.
+    Uses GROQ gpt-oss-20b for answer generation.
+    This is the second (and final) GROQ call per query.
     """
 
     SYSTEM_PROMPT = """You are a knowledgeable Maester from the Citadel, an expert on the world of Ice and Fire (Game of Thrones / A Song of Ice and Fire).
@@ -760,20 +760,20 @@ Sources:
 Provide a complete answer without citations."""
 
         logger.info(
-            "Generating answer via NVIDIA. RPM remaining: %d",
-            _remaining_nvidia_calls(),
+            "Generating answer via GROQ. RPM remaining: %d",
+            _remaining_groq_calls(),
         )
 
-        answer = _invoke_nvidia_answer(prompt, system_prompt=self.SYSTEM_PROMPT)
+        answer = _invoke_groq_answer(prompt, system_prompt=self.SYSTEM_PROMPT)
         answer = re.sub(r"\[(SOURCE|WEB)-\d+\]", "", answer)
         answer = re.sub(r"\s+\n", "\n", answer).strip()
         answer = re.sub(r" {2,}", " ", answer)
         return answer
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 # SINGLETON AGENTS
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 _retrieval_agent: RetrievalAgent | None = None
 _correction_agent: CorrectionAgent | None = None
 
@@ -792,15 +792,15 @@ def _get_correction_agent() -> CorrectionAgent:
     return _correction_agent
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 # PUBLIC ENTRY POINT
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ──────────────────────────────────────────────
 def get_answer(query: str) -> dict[str, Any]:
     total_start = time.perf_counter()
     logger.info(
-        "=== Query: %s | NVIDIA RPM remaining: %d",
+        "=== Query: %s | GROQ RPM remaining: %d",
         query[:80],
-        _remaining_nvidia_calls(),
+        _remaining_groq_calls(),
     )
 
     retrieval = _get_retrieval_agent().retrieve(query, allow_web=False)
@@ -856,7 +856,7 @@ def get_answer(query: str) -> dict[str, Any]:
         total_elapsed,
         len(retrieval.local_sources),
         len(retrieval.web_sources),
-        _remaining_nvidia_calls(),
+        _remaining_groq_calls(),
     )
 
 

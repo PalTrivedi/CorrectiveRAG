@@ -28,7 +28,7 @@ app = FastAPI(
     title="Corrective RAG API — Game of Thrones",
     version="2.0.0",
     description=(
-        "CRAG backend using NVIDIA gpt-oss-120b for planning and answering, "
+        "CRAG backend using GROQ gpt-oss-20b for planning and answering, "
         "Ollama mxbai-embed-large for embeddings, and Pinecone for vector storage."
     ),
 )
@@ -69,7 +69,7 @@ def health_check() -> dict[str, str]:
 def debug_env() -> dict[str, bool | str]:
     return {
         "pinecone_api_key_present": bool(os.getenv("PINECONE_API_KEY")),
-        "nvidia_api_key_present": bool(os.getenv("NVIDIA_API_KEY")),
+        "groq_api_key_present": bool(os.getenv("GROQ_API_KEY")),
         "hf_token_present": bool(os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_API_KEY")),
         "ollama_api_key_present": bool(os.getenv("OLLAMA_API_KEY")),
         "pinecone_index_name": os.getenv("PINECONE_INDEX_NAME", "crag"),

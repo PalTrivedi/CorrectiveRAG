@@ -22,11 +22,11 @@ load_dotenv()
 SUPPORTED_EXTENSIONS = {".txt", ".md", ".pdf", ".json", ".py", ".html", ".csv"}
 DEFAULT_INDEX_NAME = "crag"
 DEFAULT_EMBED_MODEL = "mixedbread-ai/mxbai-embed-large-v1"
-DEFAULT_NVIDIA_MODEL = "openai/gpt-oss-120b"
-DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-DEFAULT_NVIDIA_DELAY_SECONDS = 0.2
-DEFAULT_NVIDIA_MAX_RETRIES = 3
-DEFAULT_NVIDIA_RPM_LIMIT = 40
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
+DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_GROQ_DELAY_SECONDS = 0.2
+DEFAULT_GROQ_MAX_RETRIES = 3
+DEFAULT_GROQ_RPM_LIMIT = 40
 DEFAULT_DIMENSION = 1024
 DEFAULT_SOURCE_PATH = "Rag.pdf"
 DEFAULT_CHECKPOINT_FILE = ".embed_checkpoint.json"
@@ -52,41 +52,41 @@ def require_env(name: str, default: str | None = None) -> str:
     return value
 
 
-_nvidia_request_times: list[float] = []
+_groq_request_times: list[float] = []
 
 
-def _throttle_nvidia(rpm_limit: int) -> None:
+def _throttle_groq(rpm_limit: int) -> None:
     if rpm_limit <= 0:
         return
     now = time.monotonic()
-    _nvidia_request_times[:] = [
-        t for t in _nvidia_request_times if t > now - 60.0
+    _groq_request_times[:] = [
+        t for t in _groq_request_times if t > now - 60.0
     ]
-    if len(_nvidia_request_times) >= rpm_limit:
-        oldest = _nvidia_request_times[0]
+    if len(_groq_request_times) >= rpm_limit:
+        oldest = _groq_request_times[0]
         sleep_for = 60.0 - (now - oldest) + 0.1
         if sleep_for > 0:
             logger.warning(
-                "NVIDIA RPM limit (%d). Sleeping %.1fs.", rpm_limit, sleep_for
+                "GROQ RPM limit (%d). Sleeping %.1fs.", rpm_limit, sleep_for
             )
             time.sleep(sleep_for)
-    _nvidia_request_times.append(time.monotonic())
+    _groq_request_times.append(time.monotonic())
 
 
-def invoke_nvidia_json(prompt: str) -> str:
-    api_key = require_env("NVIDIA_API_KEY")
-    base_url = os.getenv("NVIDIA_API_URL", DEFAULT_NVIDIA_BASE_URL).rstrip("/")
-    model = os.getenv("NVIDIA_JSON_MODEL", DEFAULT_NVIDIA_MODEL)
+def invoke_groq_json(prompt: str) -> str:
+    api_key = require_env("GROQ_API_KEY")
+    base_url = os.getenv("GROQ_API_URL", DEFAULT_GROQ_BASE_URL).rstrip("/")
+    model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
     delay_seconds = float(
         os.getenv(
-            "NVIDIA_REQUEST_DELAY_SECONDS", str(DEFAULT_NVIDIA_DELAY_SECONDS)
+            "GROQ_REQUEST_DELAY_SECONDS", str(DEFAULT_GROQ_DELAY_SECONDS)
         )
     )
     max_retries = int(
-        os.getenv("NVIDIA_MAX_RETRIES", str(DEFAULT_NVIDIA_MAX_RETRIES))
+        os.getenv("GROQ_MAX_RETRIES", str(DEFAULT_GROQ_MAX_RETRIES))
     )
     rpm_limit = int(
-        os.getenv("NVIDIA_RPM_LIMIT", str(DEFAULT_NVIDIA_RPM_LIMIT))
+        os.getenv("GROQ_RPM_LIMIT", str(DEFAULT_GROQ_RPM_LIMIT))
     )
     last_error: Exception | None = None
 
@@ -97,12 +97,12 @@ def invoke_nvidia_json(prompt: str) -> str:
     )
 
     for attempt in range(max_retries):
-        _throttle_nvidia(rpm_limit)
+        _throttle_groq(rpm_limit)
 
         if attempt > 0:
             sleep_for = delay_seconds * (attempt + 1)
             logger.warning(
-                "Retrying NVIDIA (attempt %s/%s) after %.1fs",
+                "Retrying GROQ (attempt %s/%s) after %.1fs",
                 attempt + 1,
                 max_retries,
                 sleep_for,
@@ -127,7 +127,7 @@ def invoke_nvidia_json(prompt: str) -> str:
                 retry_after = float(
                     response.headers.get("Retry-After", 5)
                 )
-                logger.warning("NVIDIA 429. Waiting %.1fs.", retry_after)
+                logger.warning("GROQ 429. Waiting %.1fs.", retry_after)
                 time.sleep(retry_after)
                 continue
 
@@ -136,13 +136,13 @@ def invoke_nvidia_json(prompt: str) -> str:
             return data["choices"][0]["message"]["content"]
         except Exception as exc:
             last_error = exc
-            logger.warning("NVIDIA request failed: %s", exc)
+            logger.warning("GROQ request failed: %s", exc)
             if attempt == max_retries - 1:
                 raise
 
     if last_error is not None:
         raise last_error
-    raise RuntimeError("NVIDIA JSON invocation failed.")
+    raise RuntimeError("GROQ JSON invocation failed.")
 
 
 def _hf_embed(texts: list[str]) -> list[list[float]]:
@@ -404,7 +404,7 @@ Chunk index: {base_metadata.get("chunk")}
 Chunk text:
 {chunk_text}
 """
-    raw_response = invoke_nvidia_json(prompt)
+    raw_response = invoke_groq_json(prompt)
     try:
         parsed = safe_json_loads(raw_response)
     except Exception:
@@ -641,8 +641,8 @@ def main() -> None:
         os.getenv("HUGGINGFACE_EMBED_MODEL", DEFAULT_EMBED_MODEL),
     )
     logger.info(
-        "Metadata model: %s (NVIDIA)",
-        os.getenv("NVIDIA_JSON_MODEL", DEFAULT_NVIDIA_MODEL),
+        "Metadata model: %s (GROQ)",
+        os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL),
     )
 
     documents = load_documents(source_path)
