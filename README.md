@@ -55,7 +55,7 @@ LLM Self-Evaluation: "Is this answer sufficient?"
 | Layer | Technology |
 |---|---|
 | LLM (planning + answering) | GROQ `gpt-oss-20b` |
-| Embeddings | Hugging Face Inference API |
+| Embeddings | Mixedbread API |
 | Vector Store | Pinecone |
 | Backend | FastAPI |
 | Frontend | Streamlit |
@@ -91,7 +91,7 @@ requirements.txt
 **Required for core functionality:**
 - `GROQ_API_KEY`
 - `PINECONE_API_KEY`
-- `HF_TOKEN` **or** `HUGGINGFACE_API_KEY`
+- `MXBREAD_API_KEY`
 
 **Optional / recommended:**
 - `CRAG_API_URL` (frontend → backend URL; default `http://127.0.0.1:8000/query`)
@@ -106,14 +106,17 @@ requirements.txt
 - `SKIP_QUERY_PLAN` (`true` to skip query planning)
 - `LOG_LEVEL`, `CRAG_LOG_LEVEL`
 - `CRAG_TIMEOUT_SECONDS`
-- `HUGGINGFACE_EMBED_MODEL`
+- `MXBREAD_EMBED_MODEL`
 - `GROQ_MODEL`
 - `GROQ_API_URL`
 - `GROQ_TIMEOUT_SECONDS`
 - `GROQ_REQUEST_DELAY_SECONDS`
 - `GROQ_MAX_RETRIES`
 - `GROQ_RPM_LIMIT`
-- `HF_TIMEOUT_SECONDS`
+- `MXBREAD_API_URL`
+- `MXBREAD_TIMEOUT_SECONDS`
+- `MXBREAD_MAX_RETRIES`
+- `MXBREAD_RETRY_DELAY_SECONDS`
 - `EMBED_DELAY_SECONDS`
 - `UPSERT_BATCH_SIZE`
 - `EMBED_CHECKPOINT_FILE`

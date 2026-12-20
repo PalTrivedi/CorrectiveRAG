@@ -70,7 +70,7 @@ def debug_env() -> dict[str, bool | str]:
     return {
         "pinecone_api_key_present": bool(os.getenv("PINECONE_API_KEY")),
         "groq_api_key_present": bool(os.getenv("GROQ_API_KEY")),
-        "hf_token_present": bool(os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_API_KEY")),
+        "mxbread_api_key_present": bool(os.getenv("MXBREAD_API_KEY")),
         "ollama_api_key_present": bool(os.getenv("OLLAMA_API_KEY")),
         "pinecone_index_name": os.getenv("PINECONE_INDEX_NAME", "crag"),
     }

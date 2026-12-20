@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Iterable
 
 from dotenv import load_dotenv
-from huggingface_hub import InferenceClient
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pinecone import Pinecone, ServerlessSpec
@@ -30,9 +29,10 @@ DEFAULT_GROQ_RPM_LIMIT = 40
 DEFAULT_DIMENSION = 1024
 DEFAULT_SOURCE_PATH = "Rag.pdf"
 DEFAULT_CHECKPOINT_FILE = ".embed_checkpoint.json"
-DEFAULT_HF_MAX_RETRIES = 5
-DEFAULT_HF_RETRY_DELAY_SECONDS = 2.0
-DEFAULT_HF_REQUEST_TIMEOUT_SECONDS = 120.0
+DEFAULT_MXBREAD_BASE_URL = "https://api.mixedbread.com"
+DEFAULT_MXBREAD_MAX_RETRIES = 5
+DEFAULT_MXBREAD_RETRY_DELAY_SECONDS = 2.0
+DEFAULT_MXBREAD_TIMEOUT_SECONDS = 120.0
 DEFAULT_SINGLE_BOOK_TITLE = os.getenv("SINGLE_BOOK_TITLE")
 DEFAULT_SINGLE_BOOK_NUMBER = os.getenv("SINGLE_BOOK_NUMBER")
 DEFAULT_SINGLE_BOOK_SLUG = os.getenv("SINGLE_BOOK_SLUG")
@@ -188,6 +188,61 @@ def _hf_embed(texts: list[str]) -> list[list[float]]:
         if last_error is not None:
             raise last_error
     return vectors
+
+
+def _mxbread_embed(texts: list[str]) -> list[list[float]]:
+    """Create a batch of embeddings through Mixedbread's hosted API."""
+    api_key = require_env("MXBREAD_API_KEY")
+    base_url = os.getenv("MXBREAD_API_URL", DEFAULT_MXBREAD_BASE_URL).rstrip("/")
+    endpoint = base_url if base_url.endswith("/v1/embeddings") else f"{base_url}/v1/embeddings"
+    model = os.getenv("MXBREAD_EMBED_MODEL", DEFAULT_EMBED_MODEL)
+    max_retries = int(os.getenv("MXBREAD_MAX_RETRIES", str(DEFAULT_MXBREAD_MAX_RETRIES)))
+    delay_seconds = float(
+        os.getenv("MXBREAD_RETRY_DELAY_SECONDS", str(DEFAULT_MXBREAD_RETRY_DELAY_SECONDS))
+    )
+    timeout_seconds = float(os.getenv("MXBREAD_TIMEOUT_SECONDS", str(DEFAULT_MXBREAD_TIMEOUT_SECONDS)))
+
+    last_error: Exception | None = None
+    for attempt in range(max_retries):
+        if attempt > 0:
+            sleep_for = delay_seconds * (2 ** (attempt - 1))
+            logger.warning(
+                "Retrying Mixedbread embed (attempt %s/%s) after %.1fs",
+                attempt + 1,
+                max_retries,
+                sleep_for,
+            )
+            time.sleep(sleep_for)
+        try:
+            response = requests.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={"model": model, "input": texts, "encoding_format": "float", "normalized": True},
+                timeout=timeout_seconds,
+            )
+            response.raise_for_status()
+            data = response.json().get("data")
+            if not isinstance(data, list):
+                raise ValueError("Mixedbread response did not contain embedding data.")
+
+            vectors_by_index: dict[int, list[float]] = {}
+            for item in data:
+                if not isinstance(item, dict):
+                    continue
+                index = item.get("index")
+                embedding = item.get("embedding")
+                if isinstance(index, int) and isinstance(embedding, list):
+                    vectors_by_index[index] = [float(value) for value in embedding]
+            if set(vectors_by_index) != set(range(len(texts))):
+                raise ValueError("Mixedbread returned an incomplete embedding batch.")
+            return [vectors_by_index[index] for index in range(len(texts))]
+        except Exception as exc:
+            last_error = exc
+            logger.warning("Mixedbread embed failed: %s", exc)
+
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("Mixedbread embedding invocation failed.")
 
 
 def safe_json_loads(raw_text: str) -> dict:
@@ -583,7 +638,7 @@ def upsert_documents(
             vectors.append(
                 {
                     "id": vector_id,
-                    "values": _hf_embed([document.page_content])[0],
+                    "values": _mxbread_embed([document.page_content])[0],
                     "metadata": metadata,
                 }
             )
@@ -637,8 +692,8 @@ def main() -> None:
     logger.info("Source: %s", source_path)
     logger.info("Index: %s", args.index_name)
     logger.info(
-        "Embed model: %s (Hugging Face Inference API)",
-        os.getenv("HUGGINGFACE_EMBED_MODEL", DEFAULT_EMBED_MODEL),
+        "Embed model: %s (Mixedbread API)",
+        os.getenv("MXBREAD_EMBED_MODEL", DEFAULT_EMBED_MODEL),
     )
     logger.info(
         "Metadata model: %s (GROQ)",

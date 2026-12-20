@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from dotenv import load_dotenv
-from huggingface_hub import InferenceClient
 from pinecone import Pinecone
 import requests
 
@@ -31,7 +30,8 @@ DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_GROQ_MAX_RETRIES = 1
 DEFAULT_GROQ_RPM_LIMIT = 40
 DEFAULT_GROQ_TIMEOUT_SECONDS = 30
-DEFAULT_HF_TIMEOUT_SECONDS = 30
+DEFAULT_MXBREAD_BASE_URL = "https://api.mixedbread.com"
+DEFAULT_MXBREAD_TIMEOUT_SECONDS = 30
 DEFAULT_TOP_K = 5
 DEFAULT_WEB_SCORE_THRESHOLD = 0.35
 DEFAULT_WEB_MIN_CHUNKS = 1
@@ -333,6 +333,41 @@ def _hf_embed(texts: list[str]) -> list[list[float]]:
 
 
 # ──────────────────────────────────────────────
+# MIXEDBREAD EMBEDDINGS
+# ──────────────────────────────────────────────
+def _mxbread_embed(texts: list[str]) -> list[list[float]]:
+    """Create a batch of embeddings through Mixedbread's hosted API."""
+    api_key = _require_env("MXBREAD_API_KEY")
+    base_url = os.getenv("MXBREAD_API_URL", DEFAULT_MXBREAD_BASE_URL).rstrip("/")
+    endpoint = base_url if base_url.endswith("/v1/embeddings") else f"{base_url}/v1/embeddings"
+    model = os.getenv("MXBREAD_EMBED_MODEL", DEFAULT_EMBED_MODEL)
+    timeout_seconds = int(os.getenv("MXBREAD_TIMEOUT_SECONDS", str(DEFAULT_MXBREAD_TIMEOUT_SECONDS)))
+
+    response = requests.post(
+        endpoint,
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"model": model, "input": texts, "encoding_format": "float", "normalized": True},
+        timeout=timeout_seconds,
+    )
+    response.raise_for_status()
+    data = response.json().get("data")
+    if not isinstance(data, list):
+        raise ValueError("Mixedbread response did not contain embedding data.")
+
+    vectors_by_index: dict[int, list[float]] = {}
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        index = item.get("index")
+        embedding = item.get("embedding")
+        if isinstance(index, int) and isinstance(embedding, list):
+            vectors_by_index[index] = [float(value) for value in embedding]
+    if set(vectors_by_index) != set(range(len(texts))):
+        raise ValueError("Mixedbread returned an incomplete embedding batch.")
+    return [vectors_by_index[index] for index in range(len(texts))]
+
+
+# ──────────────────────────────────────────────
 # PINECONE FILTER BUILDER
 # ──────────────────────────────────────────────
 def _build_pinecone_filter(plan: dict[str, Any]) -> dict[str, Any]:
@@ -400,7 +435,7 @@ def _search_web(query: str, num_results: int = 5) -> list[RetrievedSource]:
 
 
 # ──────────────────────────────────────────────
-# PINECONE CLIENT  (Hugging Face Inference API embeddings)
+# PINECONE CLIENT  (Mixedbread API embeddings)
 # ──────────────────────────────────────────────
 class PineconeClient:
     def __init__(self, index_name: str = DEFAULT_INDEX_NAME) -> None:
@@ -414,7 +449,7 @@ class PineconeClient:
         k: int,
         metadata_filter: dict[str, Any] | None = None,
     ) -> list[RetrievedChunk]:
-        vector = _hf_embed([query])[0]
+        vector = _mxbread_embed([query])[0]
         response = self.index.query(
             vector=vector,
             top_k=k,

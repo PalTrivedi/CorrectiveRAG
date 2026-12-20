@@ -600,7 +600,7 @@ st.markdown(
         <span class="got-sigil">🐉</span>
         <h1 class="got-title">Chronicles of Westeros</h1>
         <div class="got-quote">"A reader lives a thousand lives before he dies. The man who never reads lives only one."</div>
-        <div class="got-tech">Corrective RAG - NVIDIA - Pinecone - Hugging Face</div>
+        <div class="got-tech">Corrective RAG - Groq - Pinecone - Mixedbread</div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -751,7 +751,7 @@ if payload:
 st.markdown(
     """
     <div class="got-footer">
-        <div class="footer-text">Corrective RAG - NVIDIA gpt-oss-120b - Pinecone - Hugging Face</div>
+        <div class="footer-text">Corrective RAG - Groq gpt-oss-20b - Pinecone - Mixedbread</div>
         <div class="footer-quote">"Valar Morghulis" - All men must debug</div>
     </div>
     """,
